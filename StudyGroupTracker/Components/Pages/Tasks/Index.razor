@@ -1,0 +1,68 @@
+@page "/tasks"
+@using Microsoft.EntityFrameworkCore
+@using StudyGroupTracker.Data
+@using StudyGroupTracker.Models
+@inject ApplicationDbContext Db
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+<h1>Tasks</h1>
+
+<p>
+    <a class="btn btn-primary" href="/tasks/create">New Task</a>
+</p>
+
+@if (_items is null)
+{
+    <p>Loading...</p>
+}
+else if (_items.Count == 0)
+{
+    <p>No tasks yet.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+        <tr>
+            <th>Title</th>
+            <th>Status</th>
+            <th>Due</th>
+            <th></th>
+        </tr>
+        </thead>
+        <tbody>
+        @foreach (var t in _items)
+        {
+            <tr>
+                <td>@t.Title</td>
+                <td>@t.Status</td>
+                <td>@(t.DueDate?.ToString("yyyy-MM-dd") ?? "-")</td>
+                <td>
+                    <a class="btn btn-sm btn-outline-secondary" href="@($"/tasks/edit/{t.Id}")">Edit</a>
+                    <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(t.Id)">Delete</button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<TaskItem>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _items = await Db.Tasks.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
+    }
+
+    private async Task Delete(int id)
+    {
+        var item = await Db.Tasks.FindAsync(id);
+        if (item is null) return;
+
+        Db.Tasks.Remove(item);
+        await Db.SaveChangesAsync();
+
+        _items = await Db.Tasks.AsNoTracking().OrderByDescending(x => x.Id).ToListAsync();
+    }
+}

@@ -1,0 +1,173 @@
+@page "/"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+@using StudyGroupTracker.Data
+@using StudyGroupTracker.Models
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+<h1>StudySync</h1>
+<p class="text-muted">Your upcoming deadlines and quick filters.</p>
+
+<p>
+    <a class="btn btn-success" href="/assignments/create">
+        + Add Assignment
+    </a>
+</p>
+
+
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <label class="form-label">Filter</label>
+        <select class="form-select" value="@_filter" @onchange="OnFilterChanged">
+            <option value="due">Due Soon (next 7 days)</option>
+            <option value="all">All</option>
+            <option value="todo">To Do</option>
+            <option value="progress">In Progress</option>
+            <option value="done">Done</option>
+        </select>
+        <p class="text-muted">filter=@_filter | courseId=@_courseId | items=@(_items?.Count ?? 0)</p>
+        <p class="text-muted">@_debug</p>
+    </div>
+
+    <div class="col-md-4">
+        <label class="form-label">Course</label>
+        <select class="form-select" @bind="_courseId">
+            <option value="">All Courses</option>
+            @foreach (var c in _courses)
+            {
+                <option value="@c.Id">@c.Code - @c.Name</option>
+            }
+        </select>
+    </div>
+
+    <div class="col-md-4 d-flex align-items-end">
+        <button class="btn btn-primary w-100" @onclick="ApplyFilters">
+            Apply
+        </button>
+    </div>
+</div>
+
+@if (_items is null)
+{
+    <p>Loading...</p>
+}
+else if (_items.Count == 0)
+{
+    <p>No assignments found.</p>
+}
+else
+{
+    <div class="table-responsive">
+
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Assignment</th>
+                    <th>Course</th>
+                    <th>Due</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in _items)
+                {
+                    <tr>
+                        <td>@a.Title</td>
+                        <td>@a.Course!.Code</td>
+                        <td>@a.DueDate.ToString("yyyy-MM-dd")</td>
+                        <td>@a.Status</td>
+                        <td>@a.Priority</td>
+                        <td class="text-end">
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"/assignments/edit/{a.Id}")">Edit</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<Course> _courses = new();
+    private List<AssignmentItem>? _items;
+
+    private string _filter = "all";
+    private string? _courseId = "";
+
+    private string _debug = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = await GetUserId();
+
+        _courses = await Db.Courses.AsNoTracking()
+            .Where(c => c.OwnerUserId == userId)
+            .OrderBy(c => c.Code)
+            .ToListAsync();
+
+        await Load();
+    }
+
+    private async Task OnFilterChanged(ChangeEventArgs e)
+    {
+        _filter = e.Value?.ToString() ?? "all";
+        @* await Load(); *@
+    }
+
+
+    private async Task ApplyFilters()
+    {
+        @* _debug = $"Apply -> {_filter} at {DateTime.Now:HH:mm:ss}"; *@
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        var userId = await GetUserId();
+
+        var q = Db.Assignments
+            .AsNoTracking()
+            .Include(a => a.Course)
+            .Where(a => a.OwnerUserId == userId);
+
+        if (!string.IsNullOrWhiteSpace(_courseId) && int.TryParse(_courseId, out var cid))
+            q = q.Where(a => a.CourseId == cid);
+
+        var today = DateTime.Today;
+        var f = (_filter ?? "all").Trim().ToLowerInvariant();
+
+        if (f == "due")
+            q = q.Where(a => a.DueDate >= today && a.DueDate <= today.AddDays(7) && a.Status != "Done");
+        else if (f == "todo")
+            q = q.Where(a => a.Status == "To Do");
+        else if (f == "progress")
+            q = q.Where(a => a.Status == "In Progress");
+        else if (f == "done")
+            q = q.Where(a => a.Status == "Done");
+
+        _items = await q
+            .OrderBy(a => a.DueDate)
+            .ThenBy(a => a.Id)
+            .ToListAsync();
+    }
+
+    private async Task<string> GetUserId()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var principal = authState.User;
+
+        if (principal?.Identity?.IsAuthenticated != true)
+            return "";
+
+        var user = await UserManager.GetUserAsync(principal);
+        return user?.Id ?? "";
+    }
+}
+

@@ -1,0 +1,92 @@
+@page "/courses"
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using StudyGroupTracker.Data
+@using StudyGroupTracker.Models
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthStateProvider
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+<h1>Courses</h1>
+
+<p>
+    <a class="btn btn-primary" href="/courses/create">Add Course</a>
+</p>
+
+@if (_courses is null)
+{
+    <p>Loading...</p>
+}
+else if (_courses.Count == 0)
+{
+    <p>No courses yet.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th class="text-end"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in _courses)
+                {
+                    <tr>
+                        <td>@c.Code</td>
+                        <td>@c.Name</td>
+                        <td class="text-end">
+                            <a class="btn btn-sm btn-outline-secondary" href="@($"/courses/edit/{c.Id}")">Edit</a>
+                            <button class="btn btn-sm btn-outline-danger ms-2" @onclick="() => Delete(c.Id)">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<Course>? _courses;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        var userId = await GetUserId();
+        _courses = await Db.Courses.AsNoTracking()
+            .Where(c => c.OwnerUserId == userId)
+            .OrderBy(c => c.Code)
+            .ToListAsync();
+    }
+
+    private async Task Delete(int id)
+    {
+        var userId = await GetUserId();
+
+        var course = await Db.Courses.FirstOrDefaultAsync(c => c.Id == id && c.OwnerUserId == userId);
+        if (course is null) return;
+
+        Db.Courses.Remove(course);
+        await Db.SaveChangesAsync();
+
+        await Reload();
+    }
+
+    private async Task<string> GetUserId()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var principal = authState.User;
+
+        var user = await UserManager.GetUserAsync(principal);
+        return user?.Id ?? "";
+    }
+}

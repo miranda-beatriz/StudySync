@@ -1,0 +1,96 @@
+@page "/assignments/create"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using StudyGroupTracker.Data
+@using StudyGroupTracker.Models
+@inject ApplicationDbContext Db
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Nav
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+
+<h1>Add Assignment</h1>
+
+<EditForm Model="_assignment" OnValidSubmit="Save" FormName="create-assignment">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label class="form-label">Title</label>
+        <InputText class="form-control" @bind-Value="_assignment.Title" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Course</label>
+        <InputSelect class="form-select" @bind-Value="_assignment.CourseId">
+            <option value="">Select a course</option>
+            @foreach (var c in _courses)
+            {
+                <option value="@c.Id">@c.Code - @c.Name</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Due Date</label>
+        <InputDate class="form-control" @bind-Value="_assignment.DueDate" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Status</label>
+        <InputSelect class="form-select" @bind-Value="_assignment.Status">
+            <option>To Do</option>
+            <option>In Progress</option>
+            <option>Done</option>
+        </InputSelect>
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Priority</label>
+        <InputSelect class="form-select" @bind-Value="_assignment.Priority">
+            <option>High</option>
+            <option>Medium</option>
+            <option>Low</option>
+        </InputSelect>
+    </div>
+
+    <button class="btn btn-primary" type="submit">Save</button>
+    <a class="btn btn-secondary" href="/">Cancel</a>
+</EditForm>
+
+@code {
+    private AssignmentItem _assignment = new();
+    private List<Course> _courses = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var userId = await GetUserId();
+
+        _courses = await Db.Courses
+            .AsNoTracking()
+            .Where(c => c.OwnerUserId == userId)
+            .OrderBy(c => c.Code)
+            .ToListAsync();
+    }
+
+    private async Task Save()
+    {
+        var userId = await GetUserId();
+        _assignment.OwnerUserId = userId;
+
+        Db.Assignments.Add(_assignment);
+        await Db.SaveChangesAsync();
+
+        Nav.NavigateTo("/");
+    }
+
+    private async Task<string> GetUserId()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var principal = authState.User;
+        var user = await UserManager.GetUserAsync(principal);
+        return user?.Id ?? "";
+    }
+}
